@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Rung / Court Piece — Live 4-Player + Voice</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Rung / Court Piece — Live Multiplayer + Voice</title>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <style>
     :root {
@@ -13,9 +13,14 @@
       --card-bg: #fffdf7;
       --text: #f3f6f4;
       --danger: #e74c3c;
-      --panel: rgba(8, 28, 22, 0.88);
+      --panel: rgba(8, 28, 22, 0.92);
     }
-    * { box-sizing: border-box; user-select: none; }
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
     body {
       margin: 0;
       font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
@@ -25,6 +30,11 @@
       overflow: hidden;
       display: flex;
       flex-direction: column;
+    }
+
+    /* Hide page when printing */
+    @media print {
+      body { display: none !important; }
     }
 
     /* Lobby Overlay */
@@ -44,7 +54,7 @@
     input[type="text"] {
       width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid #3c7563;
       background: #0a2a20; color: #fff; font-size: 15px; margin-bottom: 12px;
-      outline: none;
+      outline: none; user-select: text; -webkit-user-select: text;
     }
     input[type="text"]:focus { border-color: var(--gold); }
     .btn {
@@ -60,11 +70,29 @@
     .divider { margin: 16px 0; font-size: 12px; opacity: 0.5; }
     #status-msg { margin-top: 12px; font-size: 13px; color: var(--gold); min-height: 18px; }
 
+    /* Anti-Cheat Alert Banner */
+    #cheat-banner {
+      position: fixed; top: 56px; left: 50%; transform: translateX(-50%);
+      background: rgba(231, 76, 60, 0.95); color: #fff; font-weight: 700;
+      font-size: 12px; padding: 6px 14px; border-radius: 8px; z-index: 90;
+      display: none; box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+    }
+
+    /* Blur Shield on Focus Loss / PrintScreen */
+    #blur-shield {
+      position: fixed; inset: 0; z-index: 200;
+      background: rgba(6, 22, 17, 0.97);
+      display: none; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; padding: 20px;
+    }
+    #blur-shield h2 { color: var(--danger); margin: 0 0 8px; }
+    #blur-shield p { opacity: 0.85; font-size: 14px; margin: 0; }
+
     /* Top Bar */
     header {
-      height: 52px; padding: 0 16px; background: rgba(0,0,0,0.35);
+      height: 52px; flex-shrink: 0; padding: 0 16px; background: rgba(0,0,0,0.38);
       display: flex; align-items: center; justify-content: space-between;
-      border-bottom: 1px solid rgba(255,255,255,0.1); font-size: 13px;
+      border-bottom: 1px solid rgba(255,255,255,0.1); font-size: 13px; z-index: 30;
     }
     .badge {
       background: rgba(255,255,255,0.1); padding: 5px 10px; border-radius: 8px;
@@ -77,71 +105,129 @@
     }
     .voice-btn.muted { background: var(--danger); }
 
+    /* Host Start Button */
+    #host-start-btn {
+      display: none; position: fixed; top: 62px; left: 50%; transform: translateX(-50%);
+      z-index: 60; width: auto; padding: 10px 22px; box-shadow: 0 6px 20px rgba(0,0,0,0.5);
+    }
+
     /* Table Area */
     #table {
-      flex: 1; position: relative; display: flex; align-items: center; justify-content: center;
+      flex: 1;
+      display: grid;
+      grid-template-columns: 150px 1fr 150px;
+      grid-template-rows: 74px 1fr 74px;
+      align-items: center;
+      justify-items: center;
+      padding: 10px 16px;
+      position: relative;
+      min-height: 0;
     }
     .seat {
-      position: absolute; background: rgba(0,0,0,0.45); padding: 8px 14px;
-      border-radius: 12px; border: 2px solid transparent; text-align: center;
-      min-width: 120px; transition: border-color 0.2s, box-shadow 0.2s;
+      background: rgba(0,0,0,0.52); padding: 8px 14px;
+      border-radius: 12px; border: 2px solid rgba(255,255,255,0.08); text-align: center;
+      min-width: 125px; transition: border-color 0.2s, box-shadow 0.2s; z-index: 5;
     }
-    .seat.active-turn { border-color: var(--gold); box-shadow: 0 0 15px rgba(245,197,66,0.45); }
+    .seat.active-turn { border-color: var(--gold); box-shadow: 0 0 14px rgba(245,197,66,0.5); }
     .seat.speaking { box-shadow: 0 0 18px #2ecc71; border-color: #2ecc71 !important; }
-    .seat .name { font-weight: 700; font-size: 13px; }
-    .seat .meta { font-size: 11px; opacity: 0.8; margin-top: 2px; }
-    #seat-top { top: 14px; left: 50%; transform: translateX(-50%); }
-    #seat-left { left: 16px; top: 50%; transform: translateY(-50%); }
-    #seat-right { right: 16px; top: 50%; transform: translateY(-50%); }
-    #seat-bottom { bottom: 165px; left: 50%; transform: translateX(-50%); }
+    .seat .name { font-weight: 700; font-size: 13px; white-space: nowrap; }
+    .seat .meta { font-size: 11px; opacity: 0.85; margin-top: 2px; }
 
-    /* Center Trick Area */
+    #seat-top { grid-column: 2; grid-row: 1; }
+    #seat-left { grid-column: 1; grid-row: 2; }
+    #seat-right { grid-column: 3; grid-row: 2; }
+    #seat-bottom { grid-column: 2; grid-row: 3; }
+
+    /* Center Trick Circle */
     #center-area {
-      width: 280px; height: 210px; border-radius: 50%;
-      border: 2px dashed rgba(255,255,255,0.18);
-      position: relative; display: flex; align-items: center; justify-content: center;
+      grid-column: 2; grid-row: 2;
+      width: 340px; height: 270px;
+      border-radius: 50%;
+      border: 2px dashed rgba(255,255,255,0.22);
+      background: rgba(0,0,0,0.12);
+      position: relative;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
     }
     #center-msg {
-      text-align: center; font-size: 13px; font-weight: 600;
-      color: var(--gold); background: rgba(0,0,0,0.55); padding: 6px 12px;
-      border-radius: 8px; z-index: 2; max-width: 220px;
+      position: relative; z-index: 10;
+      text-align: center; font-size: 12px; font-weight: 700;
+      color: var(--gold); background: rgba(0,0,0,0.75);
+      padding: 6px 12px; border-radius: 8px; max-width: 185px;
+      pointer-events: none;
     }
-    .played-card { position: absolute; transition: 0.25s; }
-    .played-top { top: 8px; left: 50%; transform: translateX(-50%); }
-    .played-bottom { bottom: 8px; left: 50%; transform: translateX(-50%); }
-    .played-left { left: 18px; top: 50%; transform: translateY(-50%); }
-    .played-right { right: 18px; top: 50%; transform: translateY(-50%); }
+    #timer-badge {
+      position: relative; z-index: 10;
+      display: none;
+      font-size: 13px; font-weight: 800;
+      padding: 3px 10px; border-radius: 999px;
+      background: rgba(0,0,0,0.78); color: #2ecc71;
+      border: 1px solid rgba(46,204,113,0.5);
+    }
+    #timer-badge.urgent {
+      color: #fff; background: var(--danger); border-color: var(--danger);
+      animation: pulse 0.6s infinite alternate;
+    }
+    @keyframes pulse { from { transform: scale(1); } to { transform: scale(1.08); } }
+
+    #trick-layer { position: absolute; inset: 0; pointer-events: none; }
+    .played-card {
+      position: absolute;
+      width: 60px !important;
+      height: 86px !important;
+      margin: 0 !important;
+      cursor: default !important;
+      z-index: 4;
+    }
+    .played-card .suit-big { font-size: 24px !important; }
+    .played-top    { top: 10px; left: 50%; transform: translateX(-50%); }
+    .played-bottom { bottom: 10px; left: 50%; transform: translateX(-50%); }
+    .played-left   { left: 16px; top: 50%; transform: translateY(-50%); }
+    .played-right  { right: 16px; top: 50%; transform: translateY(-50%); }
 
     /* Cards */
     .card {
-      width: 68px; height: 98px; background: var(--card-bg); border-radius: 8px;
-      border: 1px solid #c9c3b8; box-shadow: 0 4px 10px rgba(0,0,0,0.35);
+      width: 66px; height: 96px; background: var(--card-bg); border-radius: 8px;
+      border: 1px solid #c9c3b8; box-shadow: 0 4px 10px rgba(0,0,0,0.38);
       display: flex; flex-direction: column; justify-content: space-between;
-      padding: 6px 7px; font-weight: 800; color: #1b1b1b;
+      padding: 5px 6px; font-weight: 800; color: #1b1b1b;
       position: relative; cursor: pointer; transition: transform 0.15s;
     }
     .card.red { color: #c0392b; }
     .card .suit-big {
       position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-      font-size: 30px; opacity: 0.9; pointer-events: none;
+      font-size: 28px; opacity: 0.92; pointer-events: none;
     }
-    .card .corner-br { align-self: flex-end; transform: rotate(180deg); font-size: 13px; line-height: 1; }
-    .card .corner-tl { font-size: 13px; line-height: 1; }
-    .card.disabled { opacity: 0.48; cursor: not-allowed; filter: grayscale(0.25); }
+    .card .corner-tl { font-size: 12px; line-height: 1.05; text-align: left; }
+    .card .corner-br { font-size: 12px; line-height: 1.05; align-self: flex-end; transform: rotate(180deg); text-align: left; }
+    .card.disabled { opacity: 0.45; cursor: not-allowed; filter: grayscale(0.25); }
     .card:not(.disabled):hover { transform: translateY(-14px); z-index: 20; }
 
-    /* Player Hand */
-    #hand-container {
-      height: 150px; padding: 12px 16px 18px; background: rgba(0,0,0,0.32);
-      display: flex; align-items: flex-end; justify-content: center; gap: -12px;
-      overflow-x: auto;
+    /* Player Hand + Subtle Watermark */
+    #hand-wrapper {
+      position: relative; height: 132px; flex-shrink: 0;
+      background: rgba(0,0,0,0.36);
+      border-top: 1px solid rgba(255,255,255,0.08);
+      overflow: hidden;
     }
-    #hand-container .card { margin: 0 -8px; flex-shrink: 0; }
-    #hand-container .card:hover { margin: 0 2px; }
+    #hand-watermark {
+      position: absolute; inset: 0; pointer-events: none;
+      display: flex; align-items: center; justify-content: space-around;
+      font-size: 18px; font-weight: 800; letter-spacing: 2px;
+      color: rgba(255,255,255,0.06); transform: rotate(-6deg);
+      z-index: 1;
+    }
+    #hand-container {
+      position: relative; z-index: 2; height: 100%; padding: 14px 16px 16px;
+      display: flex; align-items: center; justify-content: center;
+      gap: 6px; overflow-x: auto;
+      transition: filter 0.12s;
+    }
+    #hand-container.blurred { filter: blur(18px); }
+    #hand-container .card { flex-shrink: 0; }
 
     /* Trump Selector Modal */
     #trump-modal {
-      position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 80;
+      position: fixed; inset: 0; background: rgba(0,0,0,0.72); z-index: 80;
       display: none; align-items: center; justify-content: center;
     }
     .modal-box {
@@ -156,20 +242,31 @@
     .suit-btn.red { color: #c0392b; }
     .suit-btn:hover { transform: scale(1.08); }
 
-    /* Waiting Room Strip */
-    #host-start-btn {
-      display: none; position: fixed; top: 64px; left: 50%; transform: translateX(-50%);
-      z-index: 40; width: auto; padding: 10px 22px; box-shadow: 0 6px 20px rgba(0,0,0,0.45);
+    @media (max-width: 720px) {
+      #table { grid-template-columns: 95px 1fr 95px; }
+      #center-area { width: 230px; height: 210px; }
+      .played-card { width: 50px !important; height: 72px !important; }
+      .seat { min-width: 88px; padding: 6px 8px; }
+      .card { width: 56px; height: 82px; }
     }
   </style>
 </head>
-<body>
+<body oncontextmenu="return false;">
+
+  <!-- ANTI-CHEAT BLUR SHIELD -->
+  <div id="blur-shield">
+    <h2>🔒 Cards Hidden</h2>
+    <p>Tab switch, window blur, or screenshot shortcut detected.<br>Return to the game window to see your cards.</p>
+  </div>
+
+  <!-- TABLE-WIDE ANTI-CHEAT ALERT -->
+  <div id="cheat-banner"></div>
 
   <!-- LOBBY -->
   <div id="lobby">
     <div class="lobby-box">
       <h1>♠ Rung / Court Piece</h1>
-      <p>4-Player P2P • Built-in Voice Chat • Pure Crypto Shuffle</p>
+      <p>Live P2P • Voice Chat • 20s Timer • Pure Crypto Shuffle</p>
       <input type="text" id="player-name" placeholder="Your Name (e.g., Abhi)" maxlength="14" />
       <button class="btn btn-gold" onclick="createRoom()">Create Room (Host)</button>
       <div class="divider">— OR JOIN COUSIN'S ROOM —</div>
@@ -192,7 +289,7 @@
     </div>
   </header>
 
-  <button class="btn btn-gold" id="host-start-btn" onclick="startGame()">Start Round (4/4 Ready)</button>
+  <button class="btn btn-gold" id="host-start-btn" onclick="startGame()">Start Round</button>
 
   <!-- TABLE -->
   <div id="table">
@@ -202,13 +299,17 @@
     <div class="seat" id="seat-bottom"><div class="name">You</div><div class="meta">Waiting...</div></div>
 
     <div id="center-area">
-      <div id="center-msg">Waiting for players (1/4)...</div>
       <div id="trick-layer"></div>
+      <div id="center-msg">Waiting for players (1/4)...</div>
+      <div id="timer-badge">⏱ 20s</div>
     </div>
   </div>
 
   <!-- HAND -->
-  <div id="hand-container"></div>
+  <div id="hand-wrapper">
+    <div id="hand-watermark"></div>
+    <div id="hand-container"></div>
+  </div>
 
   <!-- TRUMP MODAL -->
   <div id="trump-modal">
@@ -231,6 +332,7 @@
   const SUIT_SYM = { S: '♠', H: '♥', C: '♣', D: '♦' };
   const RANKS = ['2','3','4','5','6','7','8','9','10','J','Q','K','A'];
   const RANK_VAL = Object.fromEntries(RANKS.map((r, i) => [r, i + 2]));
+  const TURN_SECONDS = 20;
 
   // Pure Cryptographic Unbiased Shuffle (Fisher-Yates + CSPRNG Rejection Sampling)
   function getUnbiasedInt(max) {
@@ -257,27 +359,79 @@
     return deck;
   }
 
-  // Networking & Voice State
   let peer = null, myId = null, myName = 'Player', mySeat = 0, isHost = false, roomCode = '';
-  let conns = {}; // peerId -> DataConnection (host keeps all, clients keep host)
-  let players = []; // [{ id, name, seat }]
+  let conns = {};
+  let players = [];
   let localStream = null, micMuted = false, mediaCalls = {};
 
-  // Game State
   let state = {
-    phase: 'lobby', // lobby | trump | play | round_end
+    phase: 'lobby',
     dealer: 0,
     turn: 0,
     trump: null,
     trumpCaller: 1,
-    trick: [], // [{ seat, card }]
-    tricksWon: [0, 0], // [Team A (0&2), Team B (1&3)]
+    trick: [],
+    tricksWon: [0, 0],
     roundsWon: [0, 0],
-    msg: 'Waiting for 4 players...'
+    msg: 'Waiting for players...',
+    turnDeadline: 0
   };
   let myHand = [];
   let hostDeck = [];
   let hostHands = [[], [], [], []];
+  let turnTimerInterval = null;
+  let cheatBannerTimeout = null;
+
+  // Anti-cheat: screenshot shortcut blocking & blur shield
+  function showShield(reason) {
+    if (document.getElementById('lobby').style.display !== 'none') return;
+    document.getElementById('blur-shield').style.display = 'flex';
+    document.getElementById('hand-container').classList.add('blurred');
+    notifyCheat(reason || 'left the tab / took a screenshot');
+  }
+  function hideShield() {
+    document.getElementById('blur-shield').style.display = 'none';
+    document.getElementById('hand-container').classList.remove('blurred');
+  }
+  function notifyCheat(reason) {
+    const text = `⚠️ ${myName} ${reason}`;
+    showCheatBanner(text);
+    if (isHost) broadcast({ type: 'ALERT', text });
+    else if (conns['host'] && conns['host'].open) conns['host'].send({ type: 'ALERT', text });
+  }
+  function showCheatBanner(text) {
+    const el = document.getElementById('cheat-banner');
+    el.textContent = text;
+    el.style.display = 'block';
+    clearTimeout(cheatBannerTimeout);
+    cheatBannerTimeout = setTimeout(() => { el.style.display = 'none'; }, 4000);
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) showShield('switched tab / app');
+    else hideShield();
+  });
+  window.addEventListener('blur', () => showShield('unfocused window'));
+  window.addEventListener('focus', () => hideShield());
+
+  document.addEventListener('keydown', e => {
+    const k = e.key.toLowerCase();
+    const isScreenshot =
+      e.key === 'PrintScreen' ||
+      ((e.ctrlKey || e.metaKey) && e.shiftKey && ['s','3','4','5','i'].includes(k)) ||
+      ((e.ctrlKey || e.metaKey) && ['p','s','u'].includes(k));
+    if (isScreenshot) {
+      e.preventDefault();
+      try { navigator.clipboard.writeText(''); } catch {}
+      showShield('pressed screenshot shortcut');
+      setTimeout(hideShield, 2500);
+    }
+  });
+
+  function updateWatermark() {
+    const wm = document.getElementById('hand-watermark');
+    wm.innerHTML = `<span>${myName}</span><span>${myName}</span><span>${myName}</span>`;
+  }
 
   function setStatus(m) { document.getElementById('status-msg').textContent = m; }
 
@@ -346,9 +500,11 @@
     peer = new Peer('RUNG-' + roomCode);
     peer.on('open', id => {
       myId = id; mySeat = 0;
-      players = [{ id: myId, name: myName, seat: 0 }];
+      players = [{ id: myId, name: myName, seat: 0, isBot: false }];
       document.getElementById('lobby').style.display = 'none';
       document.getElementById('ui-room-code').textContent = roomCode;
+      updateWatermark();
+      updateStartBtn();
       renderAll();
     });
     peer.on('connection', conn => {
@@ -382,6 +538,7 @@
         conn.send({ type: 'JOIN', name: myName });
         document.getElementById('lobby').style.display = 'none';
         document.getElementById('ui-room-code').textContent = roomCode;
+        updateWatermark();
       });
       conn.on('data', data => handleClientData(data));
       conn.on('error', () => setStatus('Could not connect to room.'));
@@ -394,24 +551,36 @@
     peer.on('error', e => setStatus('Error: ' + e.type));
   }
 
+  function updateStartBtn() {
+    const btn = document.getElementById('host-start-btn');
+    const humans = players.filter(p => !p.isBot).length;
+    if (isHost && state.phase === 'lobby' && humans >= 3) {
+      btn.style.display = 'block';
+      btn.textContent = humans === 4
+        ? 'Start Round (4/4 Ready)'
+        : `Start Round (${humans}/4 + Bot)`;
+    } else {
+      btn.style.display = 'none';
+    }
+  }
+
   function handleHostData(conn, data) {
     if (data.type === 'JOIN') {
-      if (players.length >= 4) return;
-      const used = players.map(p => p.seat);
+      if (players.filter(p => !p.isBot).length >= 4) return;
+      const used = players.filter(p => !p.isBot).map(p => p.seat);
       const seat = [0,1,2,3].find(s => !used.includes(s));
       conns[conn.peer] = conn;
-      players.push({ id: conn.peer, name: data.name, seat });
+      players.push({ id: conn.peer, name: data.name, seat, isBot: false });
       broadcastPlayers();
     } else if (data.type === 'PICK_TRUMP') {
       const p = players.find(x => x.id === conn.peer);
-      if (p && p.seat === state.trumpCaller && state.phase === 'trump') {
-        applyTrump(data.suit);
-      }
+      if (p && p.seat === state.trumpCaller && state.phase === 'trump') applyTrump(data.suit);
     } else if (data.type === 'PLAY_CARD') {
       const p = players.find(x => x.id === conn.peer);
-      if (p && p.seat === state.turn && state.phase === 'play') {
-        applyPlayCard(p.seat, data.card);
-      }
+      if (p && p.seat === state.turn && state.phase === 'play') applyPlayCard(p.seat, data.card);
+    } else if (data.type === 'ALERT') {
+      showCheatBanner(data.text);
+      broadcast(data);
     }
   }
 
@@ -420,15 +589,18 @@
   }
   function sendToSeat(seat, msg) {
     if (seat === 0) return handleClientData(msg);
-    const p = players.find(x => x.seat === seat);
+    const p = players.find(x => x.seat === seat && !x.isBot);
     if (p && conns[p.id] && conns[p.id].open) conns[p.id].send(msg);
   }
   function broadcastPlayers() {
-    state.msg = `Waiting for players (${players.length}/4)...`;
+    const count = players.filter(p => !p.isBot).length;
+    state.msg = count >= 3
+      ? `${count}/4 ready — Host can start now!`
+      : `Waiting for players (${count}/4)...`;
     const msg = { type: 'PLAYERS', players, state };
     handleClientData(msg);
     broadcast(msg);
-    document.getElementById('host-start-btn').style.display = (isHost && players.length === 4 && state.phase === 'lobby') ? 'block' : 'none';
+    updateStartBtn();
   }
 
   function handleClientData(data) {
@@ -437,9 +609,8 @@
       const me = players.find(p => p.id === myId);
       if (me) mySeat = me.seat;
       if (data.state) state = data.state;
-      // Connect WebRTC mesh voice to all other players
       players.forEach(p => {
-        if (p.id !== myId && !mediaCalls[p.id] && myId < p.id) {
+        if (!p.isBot && p.id !== myId && !mediaCalls[p.id] && myId < p.id) {
           callPeerVoice(p.id, p.seat);
         }
       });
@@ -452,15 +623,67 @@
       renderAll();
       document.getElementById('trump-modal').style.display =
         (state.phase === 'trump' && state.trumpCaller === mySeat) ? 'flex' : 'none';
+      syncTimerUI();
+    } else if (data.type === 'ALERT') {
+      showCheatBanner(data.text);
     }
   }
 
+  function syncTimerUI() {
+    clearInterval(turnTimerInterval);
+    const badge = document.getElementById('timer-badge');
+    if (state.phase !== 'play' && state.phase !== 'trump') {
+      badge.style.display = 'none';
+      return;
+    }
+    if (!state.turnDeadline) {
+      badge.style.display = 'none';
+      return;
+    }
+    badge.style.display = 'inline-block';
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((state.turnDeadline - Date.now()) / 1000));
+      badge.textContent = `⏱ ${left}s`;
+      badge.classList.toggle('urgent', left <= 5);
+      if (left <= 0) {
+        clearInterval(turnTimerInterval);
+        if (isHost) handleTimeout();
+      }
+    };
+    tick();
+    turnTimerInterval = setInterval(tick, 250);
+  }
+
+  function handleTimeout() {
+    if (state.phase === 'trump') {
+      const counts = { S:0, H:0, C:0, D:0 };
+      hostHands[state.trumpCaller].forEach(c => counts[c.s]++);
+      const best = Object.entries(counts).sort((a,b) => b[1] - a[1])[0][0];
+      applyTrump(best);
+    } else if (state.phase === 'play' && state.trick.length < 4) {
+      const hand = hostHands[state.turn];
+      if (!hand || hand.length === 0) return;
+      const legal = hand.filter(c => isCardLegal(c, hand, state.trick));
+      const choice = legal[getUnbiasedInt(legal.length)];
+      applyPlayCard(state.turn, choice);
+    }
+  }
+
+  function ensureBotSeats() {
+    for (let s = 0; s < 4; s++) {
+      if (!players.some(p => p.seat === s)) {
+        players.push({ id: 'BOT-' + s, name: `Bot ${s}`, seat: s, isBot: true });
+      }
+    }
+    broadcast({ type: 'PLAYERS', players, state });
+  }
+
   function startGame() {
-    if (!isHost || players.length < 4) return;
+    if (!isHost || players.filter(p => !p.isBot).length < 3) return;
+    ensureBotSeats();
     document.getElementById('host-start-btn').style.display = 'none';
     hostDeck = pureShuffle(makeDeck());
     hostHands = [[], [], [], []];
-    // Deal first 5 cards (Classic 5-4-4 Rung Deal)
     for (let i = 0; i < 5; i++) for (let s = 0; s < 4; s++) hostHands[s].push(hostDeck.pop());
     state.trump = null;
     state.trumpCaller = (state.dealer + 1) % 4;
@@ -468,10 +691,12 @@
     state.trick = [];
     state.tricksWon = [0, 0];
     state.phase = 'trump';
+    state.turnDeadline = Date.now() + TURN_SECONDS * 1000;
     const caller = players.find(p => p.seat === state.trumpCaller);
     state.msg = `${caller ? caller.name : 'Player'} is calling Trump...`;
     for (let s = 0; s < 4; s++) sendToSeat(s, { type: 'HAND', hand: hostHands[s] });
     pushState();
+    maybeRunBot();
   }
 
   function pickTrump(suit) {
@@ -482,14 +707,15 @@
 
   function applyTrump(suit) {
     state.trump = suit;
-    // Deal remaining 8 cards (4+4)
     for (let i = 0; i < 8; i++) for (let s = 0; s < 4; s++) hostHands[s].push(hostDeck.pop());
     for (let s = 0; s < 4; s++) sendToSeat(s, { type: 'HAND', hand: hostHands[s] });
     state.phase = 'play';
     state.turn = state.trumpCaller;
+    state.turnDeadline = Date.now() + TURN_SECONDS * 1000;
     const caller = players.find(p => p.seat === state.trumpCaller);
     state.msg = `Trump is ${SUIT_SYM[suit]}! ${caller.name} leads.`;
     pushState();
+    maybeRunBot();
   }
 
   function tryPlayCard(card) {
@@ -506,6 +732,31 @@
     return !hasLed || card.s === ledSuit;
   }
 
+  function maybeRunBot() {
+    if (!isHost) return;
+    if (state.phase === 'trump') {
+      const caller = players.find(p => p.seat === state.trumpCaller);
+      if (caller && caller.isBot) {
+        setTimeout(() => {
+          const counts = { S:0, H:0, C:0, D:0 };
+          hostHands[caller.seat].forEach(c => counts[c.s]++);
+          const best = Object.entries(counts).sort((a,b) => b[1] - a[1])[0][0];
+          applyTrump(best);
+        }, 1200);
+      }
+    } else if (state.phase === 'play' && state.trick.length < 4) {
+      const cur = players.find(p => p.seat === state.turn);
+      if (cur && cur.isBot) {
+        setTimeout(() => {
+          const hand = hostHands[cur.seat];
+          const legal = hand.filter(c => isCardLegal(c, hand, state.trick));
+          const choice = legal[getUnbiasedInt(legal.length)];
+          applyPlayCard(cur.seat, choice);
+        }, 900);
+      }
+    }
+  }
+
   function applyPlayCard(seat, card) {
     hostHands[seat] = hostHands[seat].filter(c => c.id !== card.id);
     sendToSeat(seat, { type: 'HAND', hand: hostHands[seat] });
@@ -513,12 +764,13 @@
 
     if (state.trick.length < 4) {
       state.turn = (seat + 1) % 4;
+      state.turnDeadline = Date.now() + TURN_SECONDS * 1000;
       const nextP = players.find(p => p.seat === state.turn);
       state.msg = `${nextP.name}'s turn`;
       pushState();
+      maybeRunBot();
     } else {
-      // Evaluate trick winner
-      const ledSuit = state.trick[0].card.s;
+      state.turnDeadline = 0;
       let winner = state.trick[0];
       for (const play of state.trick.slice(1)) {
         const wTrump = winner.card.s === state.trump;
@@ -528,7 +780,7 @@
           winner = play;
         }
       }
-      const winTeam = winner.seat % 2; // 0 = Team A (0&2), 1 = Team B (1&3)
+      const winTeam = winner.seat % 2;
       state.tricksWon[winTeam]++;
       const winP = players.find(p => p.seat === winner.seat);
       state.msg = `${winP.name} wins the trick!`;
@@ -541,13 +793,15 @@
           const roundWinner = state.tricksWon[0] >= 7 ? 0 : 1;
           state.roundsWon[roundWinner]++;
           const isCoat = state.tricksWon[1 - roundWinner] === 0;
-          state.msg = `Team ${roundWinner === 0 ? 'A' : 'B'} wins the round${isCoat ? ' (COAT!)' : ''}! Starting next...`;
+          state.msg = `Team ${roundWinner === 0 ? 'A' : 'B'} wins round${isCoat ? ' (COAT!)' : ''}!`;
           state.dealer = (state.dealer + 1) % 4;
           pushState();
           setTimeout(startGame, 2800);
         } else {
           state.msg = `${winP.name} leads next trick`;
+          state.turnDeadline = Date.now() + TURN_SECONDS * 1000;
           pushState();
+          maybeRunBot();
         }
       }, 1500);
     }
@@ -563,7 +817,6 @@
     return [...hand].sort((a, b) => order[a.s] - order[b.s] || RANK_VAL[b.r] - RANK_VAL[a.r]);
   }
 
-  // Relative seat positioning: mySeat is always at the bottom
   function getSeatEl(seat) {
     const rel = (seat - mySeat + 4) % 4;
     return document.getElementById(['seat-bottom', 'seat-right', 'seat-top', 'seat-left'][rel]);
